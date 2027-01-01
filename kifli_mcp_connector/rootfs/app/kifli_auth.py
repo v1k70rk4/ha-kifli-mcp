@@ -19,6 +19,7 @@ from __future__ import annotations
 
 import asyncio
 import contextlib
+import hashlib
 import html
 import json
 import logging
@@ -439,6 +440,11 @@ class AuthManager:
                 delay = min(delay * 2, 600)
 
     # --- az ingress oldal hívja -----------------------------------------------
+    def page_key(self) -> str:
+        """Changes whenever the sign-in page would look different: an open page reloads itself then."""
+        shown = "\n".join((self.status, self.auth_url or "", self.error or ""))
+        return hashlib.sha256(shown.encode()).hexdigest()[:16]
+
     def submit_callback_url(self, pasted: str) -> str | None:
         """A bemásolt átirányítási URL feldolgozása. Hibaüzenettel tér vissza, ha rossz."""
         pasted = pasted.strip()
@@ -585,14 +591,73 @@ PAGE = """<!doctype html><html lang="hu"><head><meta charset="utf-8">
  .gone{{color:#999;text-decoration:line-through}}
  .toast{{position:fixed;left:50%;bottom:1.2rem;transform:translateX(-50%);background:#2e7d32;color:#fff;padding:.7rem 1.2rem;border-radius:10px;box-shadow:0 2px 8px #0004;max-width:90%;animation:fade 6s forwards}}
  .toast.err{{background:#c62828}} .toast.warn{{background:#e65100}} @keyframes fade{{0%,80%{{opacity:1}}100%{{opacity:0;visibility:hidden}}}}
-</style></head><body>
+</style></head><body data-status="{status}" data-key="{key}">
 <h1>🛒 Kifli / Rohlik MCP</h1>
 <div class="card"><b>Állapot / Status:</b> {status_html}{error_html}</div>
 {body}
 {tools}
 {toast}
 <p><small>Végpont / endpoint: <code>{mcp_url}</code> · SSE a Home Assistantnak: <code>http://&lt;ha-ip&gt;:{port}/sse</code></small></p>
+{script}
 </body></html>"""
+
+# Conveniences only: without JavaScript the page works as before (paste + Submit, Start, reload by hand).
+PAGE_SCRIPT = """<script>
+(() => {
+  const body = document.body;
+  const index = new URL('.', location.href);  // also from a page a POST answered (…/callback, …/tools)
+  const state = async () => (await fetch('status', {cache: 'no-store'})).json();
+  let busy = false;   // a sign-in is being started by the button
+  let dirty = false;  // the tool checkboxes were touched: a reload would drop the unsaved change
+  const toolsForm = document.querySelector('form[action=tools]');
+  if (toolsForm) for (const ev of ['change', 'click']) toolsForm.addEventListener(ev, () => { dirty = true; });
+
+  // the pasted redirect URL is sent at once, wherever on the page it is pasted
+  const field = document.querySelector('input[name=url]');
+  const isCallback = (text) => /(^|[?&])code=[^&]/.test(text.trim());
+  if (field) {
+    field.addEventListener('paste', () => setTimeout(() => { if (isCallback(field.value)) field.form.requestSubmit(); }));
+    document.addEventListener('paste', (e) => {
+      if (e.target instanceof Element && e.target.closest('input, textarea')) return;
+      const text = e.clipboardData ? e.clipboardData.getData('text') : '';
+      if (!isCallback(text)) return;
+      e.preventDefault();
+      field.value = text.trim();
+      field.form.requestSubmit();
+    });
+    // back from the Kifli tab the field is ready for Ctrl+V (not on touch screens: it would open the keyboard)
+    if (body.dataset.status === 'waiting_code' && matchMedia('(pointer: fine)').matches) {
+      const focus = () => { if (!document.hidden && document.activeElement === body) field.focus({preventScroll: true}); };
+      focus();
+      addEventListener('focus', focus);
+      document.addEventListener('visibilitychange', focus);
+    }
+  }
+
+  // one click: start the sign-in and open the Kifli page; if the browser blocks the new tab, the
+  // reloaded page offers the same link
+  const start = document.querySelector('form[action=start]');
+  if (start) start.addEventListener('submit', async (e) => {
+    e.preventDefault();
+    busy = true;
+    start.querySelector('button').disabled = true;
+    try {
+      await fetch('start', {method: 'POST'});
+      const s = await state();
+      if (/^https:\\/\\//i.test(s.auth_url || '')) window.open(s.auth_url, '_blank', 'noopener');
+    } catch (_) { /* the reloaded page shows what happened */ }
+    location.replace(index);
+  });
+
+  // the page follows the sign-in: finished in another tab, failed, or needed again
+  setInterval(async () => {
+    if (document.hidden || busy || dirty || (field && field.value)) return;
+    try {
+      if ((await state()).key !== body.dataset.key) location.replace(index);
+    } catch (_) { /* e.g. the add-on is restarting: try again */ }
+  }, 3000);
+})();
+</script>"""
 
 LOGIN_BODY = """
 <div class="card">
@@ -601,13 +666,14 @@ LOGIN_BODY = """
 {auth_button}
 <h3>2️⃣ Másold be, ahova átirányított</h3>
 <p>Bejelentkezés után a böngésző egy <code>http://localhost:3334/oauth/callback?code=…</code> címre ugrik, és azt írja,
-hogy <i>nem lehet elérni az oldalt</i>. <b>Ez így normális.</b> Másold ki a teljes címet a címsorból, és illeszd be ide:</p>
+hogy <i>nem lehet elérni az oldalt</i>. <b>Ez így normális.</b> Másold ki a teljes címet a címsorból, és illeszd be ide
+(beillesztéskor magától beküldi):</p>
 <form method="post" action="callback">
  <input type="text" name="url" placeholder="http://localhost:3334/oauth/callback?code=…&state=…" autocomplete="off">
  <button type="submit">Beküldés / Submit</button>
 </form>
 <p><small><b>EN:</b> Click the button, sign in with your Kifli/Rohlik account, then paste the <code>localhost:3334/…</code>
-URL your browser was redirected to (the "can't reach this page" one) into the box above.</small></p>
+URL your browser was redirected to (the "can't reach this page" one) into the box above – pasting sends it.</small></p>
 </div>"""
 
 OK_BODY = """
@@ -696,10 +762,11 @@ def build_app(auth: AuthManager, port: int, on_login_ok, settings=None, on_tools
             else:
                 btn = '<form method="post" action="start"><button type="submit">🔐 Bejelentkezés indítása / Start login</button></form>'
             body = LOGIN_BODY.format(auth_button=btn)
-        return HTMLResponse(PAGE.format(status_html=status_html, error_html=error_html, body=body,
+        return HTMLResponse(PAGE.format(status=html.escape(auth.status), key=auth.page_key(),
+                                        status_html=status_html, error_html=error_html, body=body,
                                         tools=render_tools(settings),
                                         toast=(f'<div class="toast {msg_class}">{html.escape(message)}</div>' if message else ""),
-                                        mcp_url=html.escape(auth.mcp_url), port=port))
+                                        mcp_url=html.escape(auth.mcp_url), port=port, script=PAGE_SCRIPT))
 
     async def index(_: Request):
         return render()
@@ -767,7 +834,11 @@ def build_app(auth: AuthManager, port: int, on_login_ok, settings=None, on_tools
         return RedirectResponse(url=".", status_code=303)
 
     async def status(_: Request):
-        return JSONResponse({"status": auth.status, "error": auth.error, "logged_in": auth.logged_in.is_set()})
+        # auth_url and key are for the page's script: the link of the sign-in it started, and whether
+        # the page still shows the current state
+        return JSONResponse({"status": auth.status, "error": auth.error, "logged_in": auth.logged_in.is_set(),
+                             "auth_url": auth.auth_url if auth.status == "waiting_code" else None,
+                             "key": auth.page_key()})
 
     return Starlette(routes=[
         Route("/", index),

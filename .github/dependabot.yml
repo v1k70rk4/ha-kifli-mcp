@@ -12,6 +12,11 @@ updates:
       # One PR for all minor/patch bumps; a major bump (e.g. mcp 2.x) gets its own PR
       python:
         update-types: ["minor", "patch"]
+    ignore:
+      # mcp 2.x cannot be installed next to mcp-proxy, which requires mcp<2 (0.15.4), and it is a
+      # rewrite of the API the add-on is built on (#25). Remove this once mcp-proxy supports mcp 2.
+      - dependency-name: "mcp"
+        update-types: ["version-update:semver-major"]
 
   - package-ecosystem: "github-actions"
     directory: "/"

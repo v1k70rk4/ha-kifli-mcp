@@ -2,6 +2,23 @@
 
 > 🇭🇺 **Magyarul a lap alján — [ugorj a magyar változatra](#magyar).**
 
+## 2.2.5 — 2027-01-01
+
+**Changed — fewer steps on the sign-in page**
+
+The copy-paste step itself has to stay: the identity server offers no other sign-in to an add-on (only a redirect to `localhost`, and no sign-in by a code entered on another device).
+
+- Pasting the redirect URL sends it – no **Submit** click. It can be pasted anywhere on the page, and on a computer the box is ready for Ctrl+V when you come back from the Kifli tab.
+- **Start login** (shown after a log-out or a failed attempt) opens the Kifli sign-in page at once, instead of first showing a second button. If the browser blocks the new tab, the page shows the link as before.
+- The page follows the sign-in by itself: it shows when the sign-in finished, failed or is needed again, without reloading it by hand. Unsaved changes of the tool checkboxes are kept.
+
+Without JavaScript the page works as before.
+
+**Updated — dependencies**
+
+- `mcp-proxy` 0.15.0 → 0.15.4 (serves the SSE endpoint): when the add-on stops or restarts, the proxy now closes the process behind it cleanly.
+- `mcp` stays on 1.30.0, the latest 1.x: `mcp-proxy` does not support `mcp` 2.x yet.
+
 ## 2.2.4 — 2026-11-23
 
 **Fixed — a new sign-in needed while the add-on runs could not be completed on the page**
@@ -185,6 +202,23 @@ The upstream schemas were valid throughout — this is a workaround for a conver
 <a name="magyar"></a>
 
 # 🇭🇺 Változásnapló
+
+## 2.2.5 — 2027-01-01
+
+**Változott — kevesebb lépés a bejelentkező oldalon**
+
+A másolás-beillesztés maga megmarad: az identity-szerver egy add-onnak nem kínál más bejelentkezést (csak `localhost`-ra irányít át, és nincs másik eszközön beírható kódos belépés).
+
+- A beillesztett átirányítási címet az oldal magától beküldi – nem kell a **Beküldés** gomb. Az oldalon bárhová beilleszthető, számítógépen pedig a mező már Ctrl+V-re kész, amikor visszajössz a Kifli füléről.
+- A **Bejelentkezés indítása** gomb (kijelentkezés vagy sikertelen próbálkozás után látszik) rögtön megnyitja a Kifli belépőoldalát, nem előbb egy második gombot mutat. Ha a böngésző letiltja az új fület, az oldal a linket mutatja, mint eddig.
+- Az oldal magától követi a bejelentkezést: megmutatja, ha sikerült, hibára futott vagy újra kell, kézi frissítés nélkül. A funkciók pipáinak el nem mentett módosítása megmarad.
+
+JavaScript nélkül az oldal úgy működik, mint eddig.
+
+**Frissítve — függőségek**
+
+- `mcp-proxy` 0.15.0 → 0.15.4 (ez szolgálja ki az SSE végpontot): az add-on leállításakor vagy újraindításakor a proxy most rendesen lezárja a mögötte futó folyamatot.
+- Az `mcp` marad 1.30.0, a legutolsó 1.x: az `mcp-proxy` még nem támogatja az `mcp` 2.x-et.
 
 ## 2.2.4 — 2026-11-23
 

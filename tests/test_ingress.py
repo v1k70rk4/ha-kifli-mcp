@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import asyncio
+import re
 import stat
 import sys
 
@@ -81,7 +82,8 @@ def test_start_page_and_status_before_login(auth):
     page, status = asyncio.run(scenario())
     assert page.status_code == 200
     assert 'action="start"' in page.text
-    assert status.json() == {"status": "init", "error": None, "logged_in": False}
+    assert status.json() == {"status": "init", "error": None, "logged_in": False, "auth_url": None,
+                             "key": auth.page_key()}
 
 
 def test_full_login_via_pasted_url(auth):
@@ -108,6 +110,67 @@ def test_full_login_via_pasted_url(auth):
     assert "Siker!" in done.text
     assert "MCP :42783 → 200" in done.text
     assert 'action="logout"' in done.text
+
+
+# --- what the page's script builds on ------------------------------------------------------------
+
+def _shown_key(page: httpx.Response) -> str:
+    """The state a page was rendered for: its script reloads the page when /status reports another."""
+    m = re.search(r'<body data-status="([a-z_]+)" data-key="([0-9a-f]+)">', page.text)
+    assert m, "the page does not say which state it shows"
+    return m.group(2)
+
+
+def test_status_tells_the_page_when_to_reload(auth):
+    async def scenario():
+        async with _client(auth) as c:
+            seen = [(await c.get("/"), await c.get("/status"))]
+            await auth._on_redirect(AUTH_URL)
+            seen.append((await c.get("/"), await c.get("/status")))
+            await auth._on_redirect(AUTH_URL + "&state=second")  # a new sign-in: the link on the page is old
+            seen.append((await c.get("/"), await c.get("/status")))
+            auth._sign_in_done(RuntimeError("no"))
+            seen.append((await c.get("/"), await c.get("/status")))
+        return seen
+
+    seen = asyncio.run(scenario())
+    for page, status in seen:
+        assert _shown_key(page) == status.json()["key"]  # an up-to-date page is left alone
+    keys = [status.json()["key"] for _, status in seen]
+    assert len(set(keys)) == len(keys)  # every change of the state is a reason to reload
+
+
+def test_status_gives_the_sign_in_link_only_while_it_is_usable(auth):
+    async def scenario():
+        async with _client(auth) as c:
+            before = (await c.get("/status")).json()
+            await auth._on_redirect(AUTH_URL)
+            waiting = (await c.get("/status")).json()
+            auth.submit_callback_url(CALLBACK)
+            await auth._wait_for_code()
+            exchanging = (await c.get("/status")).json()
+        return before, waiting, exchanging
+
+    before, waiting, exchanging = asyncio.run(scenario())
+    assert before["auth_url"] is None
+    assert waiting["auth_url"] == AUTH_URL  # what the Start button's script opens
+    assert exchanging["status"] == "exchanging"
+    assert exchanging["auth_url"] is None  # used up: it must not be opened again
+
+
+def test_pages_answering_a_post_carry_the_script_too(auth):
+    # the script addresses "status", "start" and "." relative to the page, so it also works on the
+    # pages /callback and /tools answer with
+    async def scenario():
+        async with _client(auth) as c:
+            return await c.get("/"), await c.post("/callback", data={"url": ""})
+
+    index, refused = asyncio.run(scenario())
+    for page in (index, refused):
+        assert page.text.count("<script>") == 1
+        assert "fetch('status'" in page.text
+        assert _shown_key(page) == auth.page_key()
+    assert "Üres mező" in refused.text
 
 
 def test_error_from_identity_server_is_html_escaped(auth):

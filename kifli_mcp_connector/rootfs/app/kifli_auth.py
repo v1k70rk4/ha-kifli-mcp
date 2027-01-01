@@ -607,10 +607,11 @@ PAGE_SCRIPT = """<script>
   const body = document.body;
   const index = new URL('.', location.href);  // also from a page a POST answered (…/callback, …/tools)
   const state = async () => (await fetch('status', {cache: 'no-store'})).json();
-  let busy = false;   // a sign-in is being started by the button
-  let dirty = false;  // the tool checkboxes were touched: a reload would drop the unsaved change
-  const toolsForm = document.querySelector('form[action=tools]');
-  if (toolsForm) for (const ev of ['change', 'click']) toolsForm.addEventListener(ev, () => { dirty = true; });
+  let busy = false;  // a sign-in is being started by the button
+  // a tool checkbox differs from what is saved (also after "Mind be" / "Mind ki", which fire no event):
+  // a reload would drop the unsaved change
+  const tools = document.querySelectorAll('input[name=tool]');
+  const dirty = () => [...tools].some((c) => c.checked !== c.defaultChecked);
 
   // the pasted redirect URL is sent at once, wherever on the page it is pasted
   const field = document.querySelector('input[name=url]');
@@ -649,11 +650,13 @@ PAGE_SCRIPT = """<script>
     location.replace(index);
   });
 
-  // the page follows the sign-in: finished in another tab, failed, or needed again
+  // the page follows the sign-in: finished in another tab, failed, or needed again – unless a reload
+  // would take something away, which is asked again once the answer is here: it may take a while
+  const idle = () => !(document.hidden || busy || dirty() || (field && field.value));
   setInterval(async () => {
-    if (document.hidden || busy || dirty || (field && field.value)) return;
+    if (!idle()) return;
     try {
-      if ((await state()).key !== body.dataset.key) location.replace(index);
+      if ((await state()).key !== body.dataset.key && idle()) location.replace(index);
     } catch (_) { /* e.g. the add-on is restarting: try again */ }
   }, 3000);
 })();

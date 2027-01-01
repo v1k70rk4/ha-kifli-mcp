@@ -4,6 +4,9 @@ const scenario = JSON.parse(process.argv[2]);
 const script = require('fs').readFileSync(0, 'utf8');
 
 const boxes = [true, false].map((on) => ({checked: on, defaultChecked: on}));  // as saved: on, off
+// a tool Kifli no longer offers: shown as saved (on), cannot be changed and is not sent on save
+const missing = {checked: true, defaultChecked: true, disabled: true};
+boxes.push(missing);
 const field = {value: '', form: {requestSubmit() {}}, addEventListener() {}, focus() {}};
 const body = {dataset: {status: 'ok', key: 'shown'}};
 const seen = {fetched: 0, reloaded: false};
@@ -31,6 +34,7 @@ const actions = {
   untick: () => { boxes[0].checked = false; },
   tick_back: () => { boxes[0].checked = true; },
   all_on: () => boxes.forEach((box) => { box.checked = true; }),  // "Mind be": no event is fired
+  clear_missing: () => { missing.checked = false; },  // e.g. by a script: nothing a save would send
   type: () => { field.value = 'http://localhost:3334/oauth/callb'; },
   hide: () => { document.hidden = true; },
 };

@@ -609,9 +609,10 @@ PAGE_SCRIPT = """<script>
   const state = async () => (await fetch('status', {cache: 'no-store'})).json();
   let busy = false;  // a sign-in is being started by the button
   // a tool checkbox differs from what is saved (also after "Mind be" / "Mind ki", which fire no event):
-  // a reload would drop the unsaved change
+  // a reload would drop the unsaved change. A disabled box (a tool Kifli no longer offers) is not
+  // sent on save, so it never counts.
   const tools = document.querySelectorAll('input[name=tool]');
-  const dirty = () => [...tools].some((c) => c.checked !== c.defaultChecked);
+  const dirty = () => [...tools].some((c) => !c.disabled && c.checked !== c.defaultChecked);
 
   // the pasted redirect URL is sent at once, wherever on the page it is pasted
   const field = document.querySelector('input[name=url]');
@@ -724,7 +725,7 @@ akkor sem lehet meghívni, ha valaki közvetlenül a portra csatlakozik. Az újo
 <form method="post" action="tools">
 <input type="hidden" name="rev" value="{settings.rev}">
 <p><button type="button" class="sec" onclick="document.querySelectorAll('input[name=tool]:not(:disabled)').forEach(c=>c.checked=true)">Mind be</button>
-<button type="button" class="sec" onclick="document.querySelectorAll('input[name=tool]').forEach(c=>c.checked=false)">Mind ki</button></p>
+<button type="button" class="sec" onclick="document.querySelectorAll('input[name=tool]:not(:disabled)').forEach(c=>c.checked=false)">Mind ki</button></p>
 <table>{''.join(rows)}</table>
 <button type="submit">Mentés / Save</button></form></div>"""
 

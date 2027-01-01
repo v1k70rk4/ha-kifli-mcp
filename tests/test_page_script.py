@@ -3,7 +3,8 @@
 The script follows the sign-in by asking /status and reloading the page when the state changed. A
 reload drops what is on the page and not saved yet, so these cases must not reload. Of the CodeRabbit
 findings on #26, this file catches that a change made while the answer of /status was on its way was
-dropped, and that a click anywhere in the tools card stopped the page from following the sign-in.
+dropped, and that a click anywhere in the tools card, or the cleared box of a tool that cannot be
+changed, stopped the page from following the sign-in.
 """
 
 from __future__ import annotations
@@ -55,3 +56,6 @@ def test_only_an_unsaved_change_of_the_tools_holds_the_page():
     # the boxes are as saved again: the page may reload (a click that changes nothing never counted)
     assert _poll(before=("untick", "tick_back")) == {"fetched": 1, "reloaded": True}
     assert _poll(during=("untick", "tick_back")) == {"fetched": 1, "reloaded": True}
+    # the box of a tool Kifli no longer offers is not sent on save: nothing would be lost
+    assert _poll(before=("clear_missing",)) == {"fetched": 1, "reloaded": True}
+    assert _poll(during=("clear_missing",)) == {"fetched": 1, "reloaded": True}
